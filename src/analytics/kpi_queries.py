@@ -19,31 +19,40 @@ NOT_AUTHORIZED_CODES = (
 REFUSED_CODES = ("NO QUISO", "NO_QUISO", "RECHAZO", "RECHAZÓ", "NO DESEA")
 VALID_EXAM_CODES = KNOWN_RESULT_CODES
 
-# Expresiones que identifican registros no patológicos (contactos, controles, familiares, adultos)
 NON_PATHOLOGY_SQL_PREDICATE = """
-    UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'CONTACTOS%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'CONTACTO%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'CONTROL%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'CONTROLES%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'FAMILIAR%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'ADULTO%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'DOCENTE%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE 'NO ESCOLAR%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE '% - ESC.%'
-    AND UPPER(TRIM(COALESCE(p.nombre_patologia, ''))) NOT LIKE '% - ESCUELA%'
+    UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'CONTACTOS%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'CONTACTO%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'CONTROL%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'CONTROLES%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'FAMILIAR%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'ADULTO%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'DOCENTE%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'NO ESCOLAR%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE '% - ESC.%'
+    AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE '% - ESCUELA%'
 """
 
 
 def _table_columns(conn: sqlite3.Connection, table_name: str) -> set[str]:
-    """Devuelve el conjunto de columnas existentes en una tabla SQLite."""
     return {row[1] for row in conn.execute(f"PRAGMA table_info({table_name})").fetchall()}
 
 
 def _build_year_filter(anio: int | None, alias: str = "r") -> tuple[str, list]:
-    """Construye condición y parámetros para filtrar por año de relevamiento."""
     if anio is None:
         return "", []
     return f"{alias}.anio_relevamiento = ?", [anio]
+
+
+def _student_filters(cols: set[str]) -> str:
+    """Filtros de universo escolar, idénticos para todos los conteos."""
+    parts: list[str] = []
+    if "es_alumno_escolar" in cols:
+        parts.append("COALESCE(rc.es_alumno_escolar, 1) = 1")
+    if "categoria_no_alumno" in cols:
+        parts.append("COALESCE(TRIM(rc.categoria_no_alumno), '') = ''")
+    if "es_duplicado" in cols:
+        parts.append("COALESCE(rc.es_duplicado, 0) = 0")
+    return " AND ".join(parts) if parts else "1=1"
 
 
 def calculate_age_at_survey(
@@ -51,64 +60,63 @@ def calculate_age_at_survey(
     fecha_relevamiento: str | None = None,
     anio_relevamiento: int | None = None,
 ) -> int | None:
-    """Calcula la edad en años al momento del relevamiento a partir de fechas o año."""
     if not fecha_nacimiento:
         return None
-
     fn = pd.to_datetime(fecha_nacimiento, errors="coerce")
     if pd.isna(fn):
         return None
-
     ref_date = pd.to_datetime(fecha_relevamiento, errors="coerce") if fecha_relevamiento else pd.NaT
     if pd.isna(ref_date):
         if anio_relevamiento is not None:
             ref_date = pd.Timestamp(year=int(anio_relevamiento), month=7, day=1)
         else:
             ref_date = pd.Timestamp.today()
-
     edad = ref_date.year - fn.year - ((ref_date.month, ref_date.day) < (fn.month, fn.day))
     return int(edad) if edad >= 0 else None
 
 
 def get_negativos_por_escuela_directo(db_path: Path, anio: int | None = None) -> pd.DataFrame:
     """
-    Método alternativo: cuenta NEGATIVOS por escuela directamente sobre registros_catastro
-    y resultados normalizando mayúsculas/espacios, sin excluir por duplicado ni es_alumno_escolar.
+    Cuenta NEGATIVOS por escuela con el MISMO universo escolar que positivos/sospechosos:
+    es_alumno_escolar = 1, categoria_no_alumno vacía y es_duplicado = 0.
     """
     where_sql = " WHERE r.anio_relevamiento = ? " if anio is not None else ""
     params = [anio] if anio is not None else []
 
-    query = f"""
-        SELECT
-            r.id_relevamiento,
-            r.hoja_origen,
-            e.numero_escuela,
-            e.nombre_escuela,
-            l.nombre_localidad,
-            SUM(
-                CASE
-                    WHEN UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('NEGATIVO', 'NEG')
-                    THEN 1 ELSE 0
-                END
-            ) AS negativos_directos
-        FROM relevamientos r
-        INNER JOIN escuelas e ON r.id_escuela = e.id_escuela
-        INNER JOIN localidades l ON e.id_localidad = l.id_localidad
-        LEFT JOIN registros_catastro rc ON r.id_relevamiento = rc.id_relevamiento
-        LEFT JOIN resultados res ON rc.id_resultado = res.id_resultado
-        {where_sql}
-        GROUP BY
-            r.id_relevamiento, r.hoja_origen, e.numero_escuela, e.nombre_escuela, l.nombre_localidad
-        ORDER BY CAST(e.numero_escuela AS INTEGER) ASC, e.numero_escuela ASC
-    """
     with sqlite3.connect(db_path) as conn:
+        cols = _table_columns(conn, "registros_catastro")
+        student_filter = _student_filters(cols)
+
+        query = f"""
+            SELECT
+                r.id_relevamiento,
+                r.hoja_origen,
+                e.numero_escuela,
+                e.nombre_escuela,
+                l.nombre_localidad,
+                SUM(
+                    CASE
+                        WHEN UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('NEGATIVO', 'NEG')
+                             AND {student_filter}
+                        THEN 1 ELSE 0
+                    END
+                ) AS negativos_directos
+            FROM relevamientos r
+            INNER JOIN escuelas e ON r.id_escuela = e.id_escuela
+            INNER JOIN localidades l ON e.id_localidad = l.id_localidad
+            LEFT JOIN registros_catastro rc ON r.id_relevamiento = rc.id_relevamiento
+            LEFT JOIN resultados res ON rc.id_resultado = res.id_resultado
+            {where_sql}
+            GROUP BY
+                r.id_relevamiento, r.hoja_origen, e.numero_escuela, e.nombre_escuela, l.nombre_localidad
+            ORDER BY CAST(e.numero_escuela AS INTEGER) ASC, e.numero_escuela ASC
+        """
         return pd.read_sql_query(query, conn, params=params)
 
 
 def auditar_negativos_escuelas(
     db_path: Path, numeros_escuela: list[str], anio: int | None = None
 ) -> pd.DataFrame:
-    """Lista las filas de las escuelas indicadas para ver cuál está quedando afuera en el conteo estricto."""
     placeholders = ",".join("?" for _ in numeros_escuela)
     params: list = list(numeros_escuela)
     anio_sql = ""
@@ -157,28 +165,23 @@ def auditar_negativos_escuelas(
 
 
 def get_estado_counts_por_relevamiento(db_path: Path, anio: int | None = None) -> pd.DataFrame:
-    """Devuelve ausentes, no_autorizados y no_quiso por relevamiento en registros escolares no duplicados."""
+    """Ausentes, no_autorizados y no_quiso por relevamiento con el mismo universo escolar."""
     anio_cond, params = _build_year_filter(anio, "r")
 
     with sqlite3.connect(db_path) as conn:
         cols = _table_columns(conn, "registros_catastro")
-        esc_cond = "COALESCE(rc.es_alumno_escolar, 1) = 1" if "es_alumno_escolar" in cols else "1=1"
-        dupl_cond = "COALESCE(rc.es_duplicado, 0) = 0" if "es_duplicado" in cols else "1=1"
+        student_filter = _student_filters(cols)
 
         code_expr = "UPPER(TRIM(COALESCE(res.codigo_resultado, '')))"
         obs_expr = (
-            "UPPER(TRIM(COALESCE(rc.observaciones, '')))"
-            if "observaciones" in cols
-            else "''"
+            "UPPER(TRIM(COALESCE(rc.observaciones, '')))" if "observaciones" in cols else "''"
         )
         cal_expr = (
-            "UPPER(TRIM(COALESCE(rc.estado_calidad, '')))"
-            if "estado_calidad" in cols
-            else "''"
+            "UPPER(TRIM(COALESCE(rc.estado_calidad, '')))" if "estado_calidad" in cols else "''"
         )
         combined_text = f"({code_expr} || ' ' || {obs_expr} || ' ' || {cal_expr})"
 
-        conds = [c for c in [anio_cond, esc_cond, dupl_cond] if c]
+        conds = [c for c in [anio_cond, student_filter] if c]
         where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
 
         query = f"""
@@ -218,14 +221,13 @@ def get_estado_counts_por_relevamiento(db_path: Path, anio: int | None = None) -
 
 
 def get_general_kpis(db_path: Path, anio: int | None = None) -> dict:
-    """KPIs consolidados de alumnos escolares utilizando el conteo directo de negativos."""
+    """KPIs consolidados con universo escolar unificado."""
     anio_cond, params = _build_year_filter(anio, "r")
     where_rev = f"WHERE {anio_cond}" if anio_cond else ""
 
     with sqlite3.connect(db_path) as conn:
         cols = _table_columns(conn, "registros_catastro")
-        esc_cond = "COALESCE(rc.es_alumno_escolar, 1) = 1" if "es_alumno_escolar" in cols else "1=1"
-        dupl_cond = "COALESCE(rc.es_duplicado, 0) = 0" if "es_duplicado" in cols else "1=1"
+        student_filter = _student_filters(cols)
 
         df_neg = get_negativos_por_escuela_directo(db_path, anio=anio)
         negativos = int(df_neg["negativos_directos"].sum()) if not df_neg.empty else 0
@@ -247,7 +249,7 @@ def get_general_kpis(db_path: Path, anio: int | None = None) -> dict:
             params,
         ).fetchone()
 
-        res_conds = [c for c in [anio_cond, esc_cond, dupl_cond] if c]
+        res_conds = [c for c in [anio_cond, student_filter] if c]
         where_res = f"WHERE {' AND '.join(res_conds)}" if res_conds else ""
 
         res_row = conn.execute(
@@ -294,7 +296,6 @@ def get_general_kpis(db_path: Path, anio: int | None = None) -> dict:
 
 
 def get_non_student_ultrasounds(db_path: Path, anio: int | None = None) -> pd.DataFrame:
-    """Devuelve todas las ecografías realizadas a personas no escolares, categorizadas."""
     anio_cond, params = _build_year_filter(anio, "r")
 
     with sqlite3.connect(db_path) as conn:
@@ -308,9 +309,7 @@ def get_non_student_ultrasounds(db_path: Path, anio: int | None = None) -> pd.Da
             else "''"
         )
         obs_txt = (
-            "UPPER(TRIM(COALESCE(rc.observaciones, '')))"
-            if "observaciones" in cols
-            else "''"
+            "UPPER(TRIM(COALESCE(rc.observaciones, '')))" if "observaciones" in cols else "''"
         )
         src_expr = f"({raw_cat} || ' ' || {obs_txt})"
         title_expr = f"(UPPER(SUBSTR({raw_cat}, 1, 1)) || LOWER(SUBSTR({raw_cat}, 2)))"
@@ -353,38 +352,28 @@ def get_non_student_ultrasounds(db_path: Path, anio: int | None = None) -> pd.Da
 
 
 def get_kpis_por_escuela(db_path: Path, anio: int | None = None) -> pd.DataFrame:
-    """Resumen de indicadores por escuela/relevamiento usando negativos directos y estados."""
+    """
+    Resumen por escuela con universo escolar unificado.
+    Todos los conteos (negativos, positivos, sospechosos, ausentes, etc.) usan los mismos filtros.
+    """
     anio_cond, params = _build_year_filter(anio, "r")
     where_sql = f"WHERE {anio_cond}" if anio_cond else ""
 
-    df_neg = get_negativos_por_escuela_directo(db_path, anio=anio)
-    neg_map = (
-        df_neg.set_index("id_relevamiento")["negativos_directos"].to_dict()
-        if not df_neg.empty
-        else {}
-    )
-
-    df_est = get_estado_counts_por_relevamiento(db_path, anio=anio)
-    aus_map = (
-        df_est.set_index("id_relevamiento")["ausentes"].to_dict()
-        if not df_est.empty
-        else {}
-    )
-    no_aut_map = (
-        df_est.set_index("id_relevamiento")["no_autorizados"].to_dict()
-        if not df_est.empty
-        else {}
-    )
-    no_quiso_map = (
-        df_est.set_index("id_relevamiento")["no_quiso"].to_dict()
-        if not df_est.empty
-        else {}
-    )
-
     with sqlite3.connect(db_path) as conn:
         cols = _table_columns(conn, "registros_catastro")
-        esc_cond = "AND COALESCE(rc.es_alumno_escolar, 1) = 1" if "es_alumno_escolar" in cols else ""
-        dupl_cond = "AND COALESCE(rc.es_duplicado, 0) = 0" if "es_duplicado" in cols else ""
+        student_filter = _student_filters(cols)
+
+        code_expr = "UPPER(TRIM(COALESCE(res.codigo_resultado, '')))"
+        obs_expr = (
+            "UPPER(TRIM(COALESCE(rc.observaciones, '')))" if "observaciones" in cols else "''"
+        )
+        cal_expr = (
+            "UPPER(TRIM(COALESCE(rc.estado_calidad, '')))" if "estado_calidad" in cols else "''"
+        )
+        combined_text = f"({code_expr} || ' ' || {obs_expr} || ' ' || {cal_expr})"
+
+        conds = [c for c in [anio_cond, student_filter] if c]
+        where_cond = f"WHERE {' AND '.join(conds)}" if conds else ""
 
         query = f"""
             SELECT
@@ -396,35 +385,41 @@ def get_kpis_por_escuela(db_path: Path, anio: int | None = None) -> pd.DataFrame
                 e.nombre_escuela,
                 l.nombre_localidad,
                 COALESCE(r.matricula_total, 0) AS matricula_total,
+                SUM(CASE WHEN {code_expr} IN ('NEGATIVO', 'NEG') THEN 1 ELSE 0 END) AS negativos,
+                SUM(CASE WHEN {code_expr} IN ('POSITIVO', 'POS') THEN 1 ELSE 0 END) AS positivos,
+                SUM(CASE WHEN {code_expr} IN ('SOSPECHOSO', 'SOSP') THEN 1 ELSE 0 END) AS sospechosos,
                 SUM(
                     CASE
-                        WHEN UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('POSITIVO', 'POS')
-                        {esc_cond} {dupl_cond}
+                        WHEN {code_expr} IN ('AUSENTE', 'AUS') OR {combined_text} LIKE '%AUSENTE%'
                         THEN 1 ELSE 0
                     END
-                ) AS positivos,
+                ) AS ausentes,
                 SUM(
                     CASE
-                        WHEN UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('SOSPECHOSO', 'SOSP')
-                        {esc_cond} {dupl_cond}
+                        WHEN {code_expr} IN ('NO AUTORIZADO', 'NO_AUTORIZADO', 'SIN AUTORIZACION', 'SIN AUTORIZACIÓN', 'NO AUT')
+                            OR {combined_text} LIKE '%NO AUTORIZAD%'
+                            OR {combined_text} LIKE '%SIN AUTORIZAC%'
                         THEN 1 ELSE 0
                     END
-                ) AS sospechosos
+                ) AS no_autorizados,
+                SUM(
+                    CASE
+                        WHEN {code_expr} IN ('NO QUISO', 'NO_QUISO', 'RECHAZO', 'RECHAZÓ', 'NO DESEA')
+                            OR {combined_text} LIKE '%NO QUISO%'
+                            OR {combined_text} LIKE '%RECHAZ%'
+                            OR {combined_text} LIKE '%NO DESEA%'
+                        THEN 1 ELSE 0
+                    END
+                ) AS no_quiso
             FROM relevamientos r
             INNER JOIN escuelas e ON r.id_escuela = e.id_escuela
             INNER JOIN localidades l ON e.id_localidad = l.id_localidad
             LEFT JOIN registros_catastro rc ON r.id_relevamiento = rc.id_relevamiento
             LEFT JOIN resultados res ON rc.id_resultado = res.id_resultado
-            {where_sql}
+            {where_cond}
             GROUP BY
-                r.id_relevamiento,
-                r.hoja_origen,
-                r.anio_relevamiento,
-                e.id_escuela,
-                e.numero_escuela,
-                e.nombre_escuela,
-                l.nombre_localidad,
-                r.matricula_total
+                r.id_relevamiento, r.hoja_origen, r.anio_relevamiento,
+                e.id_escuela, e.numero_escuela, e.nombre_escuela, l.nombre_localidad, r.matricula_total
             ORDER BY CAST(e.numero_escuela AS INTEGER) ASC, e.numero_escuela ASC
         """
         df = pd.read_sql_query(query, conn, params=params)
@@ -432,13 +427,14 @@ def get_kpis_por_escuela(db_path: Path, anio: int | None = None) -> pd.DataFrame
     if df.empty:
         return df
 
-    df["negativos"] = df["id_relevamiento"].map(neg_map).fillna(0).astype(int)
-    df["positivos"] = df["positivos"].fillna(0).astype(int)
-    df["sospechosos"] = df["sospechosos"].fillna(0).astype(int)
-    df["ausentes"] = df["id_relevamiento"].map(aus_map).fillna(0).astype(int)
-    df["no_autorizados"] = df["id_relevamiento"].map(no_aut_map).fillna(0).astype(int)
-    df["no_quiso"] = df["id_relevamiento"].map(no_quiso_map).fillna(0).astype(int)
+    for col in ("negativos", "positivos", "sospechosos", "ausentes", "no_autorizados", "no_quiso"):
+        df[col] = df[col].fillna(0).astype(int)
+
     df["total_ecografias"] = df["negativos"] + df["positivos"] + df["sospechosos"]
+    df["total_estados"] = (
+        df["total_ecografias"] + df["ausentes"] + df["no_autorizados"] + df["no_quiso"]
+    )
+    df["diferencia_matricula"] = df["matricula_total"] - df["total_estados"]
     df["cobertura_pct"] = df.apply(
         lambda row: round((row["total_ecografias"] / row["matricula_total"]) * 100, 2)
         if row["matricula_total"] > 0
@@ -449,7 +445,6 @@ def get_kpis_por_escuela(db_path: Path, anio: int | None = None) -> pd.DataFrame
 
 
 def get_kpis_por_localidad(db_path: Path, anio: int | None = None) -> pd.DataFrame:
-    """Agrega los KPIs escolares por localidad."""
     df_esc = get_kpis_por_escuela(db_path, anio=anio)
     if df_esc.empty:
         return pd.DataFrame(
@@ -493,7 +488,6 @@ def get_kpis_por_localidad(db_path: Path, anio: int | None = None) -> pd.DataFra
 
 
 def get_patologias_resumen(db_path: Path, anio: int | None = None) -> pd.DataFrame:
-    """Devuelve el resumen de patologías detectadas exclusivamente en alumnos escolares."""
     anio_cond, params = _build_year_filter(anio, "r")
 
     with sqlite3.connect(db_path) as conn:
@@ -505,34 +499,32 @@ def get_patologias_resumen(db_path: Path, anio: int | None = None) -> pd.DataFra
             return pd.DataFrame(columns=["patologia", "cantidad"])
 
         cols = _table_columns(conn, "registros_catastro")
-        esc_cond = "COALESCE(rc.es_alumno_escolar, 1) = 1" if "es_alumno_escolar" in cols else "1=1"
-        dupl_cond = "COALESCE(rc.es_duplicado, 0) = 0" if "es_duplicado" in cols else "1=1"
-        non_empty_cond = "TRIM(COALESCE(p.nombre_patologia, '')) <> ''"
+        student_filter = _student_filters(cols)
+        non_empty_cond = "TRIM(COALESCE(p.denominacion_original, '')) <> ''"
 
         conds = [
             c
-            for c in [anio_cond, esc_cond, dupl_cond, non_empty_cond, f"({NON_PATHOLOGY_SQL_PREDICATE})"]
+            for c in [anio_cond, student_filter, non_empty_cond, f"({NON_PATHOLOGY_SQL_PREDICATE})"]
             if c
         ]
         where_sql = f"WHERE {' AND '.join(conds)}" if conds else ""
 
         query = f"""
             SELECT
-                TRIM(p.nombre_patologia) AS patologia,
+                TRIM(p.denominacion_original) AS patologia,
                 COUNT(*) AS cantidad
             FROM registro_patologias rp
             INNER JOIN patologias p ON rp.id_patologia = p.id_patologia
             INNER JOIN registros_catastro rc ON rp.id_registro = rc.id_registro
             INNER JOIN relevamientos r ON rc.id_relevamiento = r.id_relevamiento
             {where_sql}
-            GROUP BY TRIM(p.nombre_patologia)
+            GROUP BY TRIM(p.denominacion_original)
             ORDER BY cantidad DESC, patologia ASC
         """
         return pd.read_sql_query(query, conn, params=params)
 
 
 def get_annual_comparison(db_path: Path) -> pd.DataFrame:
-    """Devuelve una tabla comparativa anual de relevamientos, escuelas, matrícula y ecografías."""
     with sqlite3.connect(db_path) as conn:
         years = [
             row[0]

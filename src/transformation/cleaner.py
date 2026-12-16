@@ -156,27 +156,34 @@ def classify_school_student(
 ) -> tuple[int, str | None, str | None]:
     """
     Devuelve (es_alumno_escolar, categoria_no_alumno, motivo_no_alumno).
-    Si es_alumno_escolar == 1, categoria_no_alumno y motivo_no_alumno son None.
+    Prioridad:
+      1. Si el GRADO indica rol no escolar -> no alumno.
+      2. Si hay grado escolar válido -> alumno (aunque observaciones mencione 'madre', 'control', etc.).
+      3. Si no hay grado -> revisar observaciones y nombre para clasificar no escolar.
     """
     grado_clean = strip_accents(str(grado or "")).lower().strip()
     obs_clean = strip_accents(str(observaciones or "")).lower().strip()
     nom_clean = strip_accents(str(nombre or "")).lower().strip()
 
+    # 1. El grado/rol es la señal más fuerte
     for category, keywords in NON_STUDENT_CATEGORY_RULES:
         for kw in keywords:
             if kw in grado_clean:
                 return 0, category, f"Grado/rol indica '{grado}'"
+
+    # 2. Si hay grado escolar válido, es alumno
+    if grado_clean:
+        return 1, None, None
+
+    # 3. Sin grado: revisar observaciones y nombre
+    for category, keywords in NON_STUDENT_CATEGORY_RULES:
+        for kw in keywords:
             if kw in obs_clean:
                 return 0, category, f"Observación indica '{observaciones}'"
+            if kw in nom_clean:
+                return 0, category, f"Detalle en nombre indica '{nombre}'"
 
-    if not grado_clean:
-        for category, keywords in NON_STUDENT_CATEGORY_RULES:
-            for kw in keywords:
-                if kw in nom_clean:
-                    return 0, category, f"Detalle en nombre indica '{nombre}'"
-        return 0, "Otro / Sin grado informado", "Sin grado escolar informado"
-
-    return 1, None, None
+    return 0, "Otro / Sin grado informado", "Sin grado escolar informado"
 
 
 def transform_sheet_block(sheet_block: dict, default_year: int = 2026) -> dict:

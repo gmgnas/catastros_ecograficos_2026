@@ -31,7 +31,6 @@ ALL_TRACKED_CODES = KNOWN_RESULT_CODES + (
     "NO DESEA",
 )
 
-# Expresiones para excluir registros no patológicos (contactos, controles, familiares, adultos)
 _NON_PATHOLOGY_DENOM_SQL = """
     TRIM(COALESCE(p.denominacion_original, '')) <> ''
     AND UPPER(TRIM(COALESCE(p.denominacion_original, ''))) NOT LIKE 'CONTACTOS%'
@@ -48,7 +47,6 @@ _NON_PATHOLOGY_DENOM_SQL = """
 
 
 def _formatear_nombre_escuela(numero_escuela: object, nombre_escuela: object) -> str:
-    """Formatea como 'ESCUELA N° 96 - Aldea Escolar' evitando '(N° 96)' duplicado al final."""
     num_str = str(numero_escuela or "").strip()
     nom_str = str(nombre_escuela or "").strip()
 
@@ -83,7 +81,6 @@ def _clasificar_codigo(codigo: object) -> str:
 
 
 def _strict_student_filter(cols: list[str]) -> str:
-    """Garantiza que el filtro incluya únicamente alumnos escolares y excluya no escolares."""
     clauses: list[str] = []
     if "es_alumno_escolar" in cols:
         clauses.append("COALESCE(rc.es_alumno_escolar, 1) = 1")
@@ -95,16 +92,13 @@ def _strict_student_filter(cols: list[str]) -> str:
 
 
 def _non_student_category_expr(cols: list[str]) -> str:
-    """Devuelve expresión SQL CASE compatible con SQLite para categorizar personas no escolares."""
     raw_cat = (
         "UPPER(TRIM(COALESCE(rc.categoria_no_alumno, '')))"
         if "categoria_no_alumno" in cols
         else "''"
     )
     obs_txt = (
-        "UPPER(TRIM(COALESCE(rc.observaciones, '')))"
-        if "observaciones" in cols
-        else "''"
+        "UPPER(TRIM(COALESCE(rc.observaciones, '')))" if "observaciones" in cols else "''"
     )
     src_expr = f"({raw_cat} || ' ' || {obs_txt})"
     title_expr = f"(UPPER(SUBSTR({raw_cat}, 1, 1)) || LOWER(SUBSTR({raw_cat}, 2)))"
@@ -125,7 +119,6 @@ def _non_student_category_expr(cols: list[str]) -> str:
 
 
 def get_school_report_payload(db_path: Path, id_relevamiento: int) -> dict:
-    """Obtiene toda la información agregada de un relevamiento escolar (sin datos nominales sensibles)."""
     with sqlite3.connect(db_path) as conn:
         cols = [c[1] for c in conn.execute("PRAGMA table_info(registros_catastro)").fetchall()]
         alumno_filter = _strict_student_filter(cols)
@@ -288,6 +281,7 @@ def get_school_report_payload(db_path: Path, id_relevamiento: int) -> dict:
             )
 
     total_ecografias = negativos + positivos + sospechosos
+    total_estados = total_ecografias + ausentes + no_autorizados + no_quiso
     matricula_total = int(meta["matricula_total"])
 
     def pct(num: int, den: int) -> float | None:
@@ -324,6 +318,8 @@ def get_school_report_payload(db_path: Path, id_relevamiento: int) -> dict:
             "ausentes": ausentes,
             "no_autorizados": no_autorizados,
             "no_quiso": no_quiso,
+            "total_estados": total_estados,
+            "diferencia_matricula": matricula_total - total_estados,
             "pct_negativos_sobre_ecografias": pct(negativos, total_ecografias),
             "pct_positivos_sobre_ecografias": pct(positivos, total_ecografias),
             "pct_sospechosos_sobre_ecografias": pct(sospechosos, total_ecografias),
@@ -343,39 +339,17 @@ def get_school_report_payload(db_path: Path, id_relevamiento: int) -> dict:
             "observados": int(calidad_counts.get("OBSERVADO", 0)),
             "incompletos": int(calidad_counts.get("INCOMPLETO", 0)),
             "duplicados": duplicados_count,
+            "matricula_declarada": matricula_total,
+            "diferencia_matricula_vs_filas": matricula_total - int(len(reg_df)),
         },
     }
 
 
 def get_general_report_payload(db_path: Path, anio: int | None = None) -> dict:
-    """Obtiene datos consolidados para el informe general (por año o multianual)."""
+    """Datos consolidados con universo escolar unificado (sin mapas que pisen conteos)."""
     kpis = get_general_kpis(db_path, anio=anio)
     no_escolares_df = get_non_student_ultrasounds(db_path, anio=anio)
     anual_df = get_annual_comparison(db_path)
-
-    df_neg = get_negativos_por_escuela_directo(db_path, anio=anio)
-    neg_map = (
-        df_neg.set_index("id_relevamiento")["negativos_directos"].to_dict()
-        if not df_neg.empty
-        else {}
-    )
-
-    df_est = get_estado_counts_por_relevamiento(db_path, anio=anio)
-    aus_map = (
-        df_est.set_index("id_relevamiento")["ausentes"].to_dict()
-        if not df_est.empty
-        else {}
-    )
-    no_aut_map = (
-        df_est.set_index("id_relevamiento")["no_autorizados"].to_dict()
-        if not df_est.empty
-        else {}
-    )
-    no_quiso_map = (
-        df_est.set_index("id_relevamiento")["no_quiso"].to_dict()
-        if not df_est.empty
-        else {}
-    )
 
     where_sql = " WHERE r.anio_relevamiento = ? " if anio is not None else ""
     params = [anio] if anio is not None else []
@@ -384,6 +358,15 @@ def get_general_report_payload(db_path: Path, anio: int | None = None) -> dict:
         cols = [c[1] for c in conn.execute("PRAGMA table_info(registros_catastro)").fetchall()]
         alumno_filter = _strict_student_filter(cols)
         dupl_filter = " AND COALESCE(rc.es_duplicado, 0) = 0 " if "es_duplicado" in cols else ""
+
+        code_expr = "UPPER(TRIM(COALESCE(res.codigo_resultado, '')))"
+        obs_expr = (
+            "UPPER(TRIM(COALESCE(rc.observaciones, '')))" if "observaciones" in cols else "''"
+        )
+        cal_expr = (
+            "UPPER(TRIM(COALESCE(rc.estado_calidad, '')))" if "estado_calidad" in cols else "''"
+        )
+        combined_text = f"({code_expr} || ' ' || {obs_expr} || ' ' || {cal_expr})"
 
         escuelas_df = pd.read_sql_query(
             f"""
@@ -395,16 +378,41 @@ def get_general_report_payload(db_path: Path, anio: int | None = None) -> dict:
                 e.numero_escuela,
                 e.nombre_escuela,
                 COALESCE(r.matricula_total, 0) AS matricula_total,
-                SUM(CASE WHEN rc.es_duplicado = 0 AND UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('NEGATIVO','NEG','POSITIVO','POS','SOSPECHOSO','SOSP') THEN 1 ELSE 0 END) AS ecografias_realizadas,
-                SUM(CASE WHEN rc.es_duplicado = 0 AND UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('POSITIVO','POS') THEN 1 ELSE 0 END) AS positivos,
-                SUM(CASE WHEN rc.es_duplicado = 0 AND UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('NEGATIVO','NEG') THEN 1 ELSE 0 END) AS negativos_query,
-                SUM(CASE WHEN rc.es_duplicado = 0 AND UPPER(TRIM(COALESCE(res.codigo_resultado, ''))) IN ('AUSENTE','AUS') THEN 1 ELSE 0 END) AS ausentes_query
+                SUM(CASE WHEN {code_expr} IN ('NEGATIVO','NEG') THEN 1 ELSE 0 END) AS negativos,
+                SUM(CASE WHEN {code_expr} IN ('POSITIVO','POS') THEN 1 ELSE 0 END) AS positivos,
+                SUM(CASE WHEN {code_expr} IN ('SOSPECHOSO','SOSP') THEN 1 ELSE 0 END) AS sospechosos,
+                SUM(CASE WHEN {code_expr} IN ('NEGATIVO','NEG','POSITIVO','POS','SOSPECHOSO','SOSP') THEN 1 ELSE 0 END) AS ecografias_realizadas,
+                SUM(
+                    CASE
+                        WHEN {code_expr} IN ('AUSENTE','AUS') OR {combined_text} LIKE '%AUSENTE%'
+                        THEN 1 ELSE 0
+                    END
+                ) AS ausentes,
+                SUM(
+                    CASE
+                        WHEN {code_expr} IN ('NO AUTORIZADO','NO_AUTORIZADO','SIN AUTORIZACION','SIN AUTORIZACIÓN','NO AUT')
+                            OR {combined_text} LIKE '%NO AUTORIZAD%'
+                            OR {combined_text} LIKE '%SIN AUTORIZAC%'
+                        THEN 1 ELSE 0
+                    END
+                ) AS no_autorizados,
+                SUM(
+                    CASE
+                        WHEN {code_expr} IN ('NO QUISO','NO_QUISO','RECHAZO','RECHAZÓ','NO DESEA')
+                            OR {combined_text} LIKE '%NO QUISO%'
+                            OR {combined_text} LIKE '%RECHAZ%'
+                            OR {combined_text} LIKE '%NO DESEA%'
+                        THEN 1 ELSE 0
+                    END
+                ) AS no_quiso
             FROM relevamientos r
             INNER JOIN escuelas e ON r.id_escuela = e.id_escuela
             INNER JOIN localidades l ON e.id_localidad = l.id_localidad
-            LEFT JOIN registros_catastro rc ON r.id_relevamiento = rc.id_relevamiento {alumno_filter}
+            LEFT JOIN registros_catastro rc ON r.id_relevamiento = rc.id_relevamiento
             LEFT JOIN resultados res ON rc.id_resultado = res.id_resultado
             {where_sql}
+            {'AND' if where_sql else 'WHERE'} ({alumno_filter.lstrip(' AND ') if alumno_filter else '1=1'})
+            {dupl_filter}
             GROUP BY
                 r.id_relevamiento, r.anio_relevamiento, r.fecha_relevamiento,
                 l.nombre_localidad, e.numero_escuela, e.nombre_escuela, r.matricula_total
@@ -457,35 +465,24 @@ def get_general_report_payload(db_path: Path, anio: int | None = None) -> dict:
             lambda row: _formatear_nombre_escuela(row["numero_escuela"], row["nombre_escuela"]),
             axis=1,
         )
-        escuelas_df["negativos"] = (
-            escuelas_df["id_relevamiento"]
-            .map(neg_map)
-            .fillna(escuelas_df["negativos_query"])
-            .fillna(0)
-            .astype(int)
+        for col in (
+            "negativos",
+            "positivos",
+            "sospechosos",
+            "ecografias_realizadas",
+            "ausentes",
+            "no_autorizados",
+            "no_quiso",
+        ):
+            escuelas_df[col] = escuelas_df[col].fillna(0).astype(int)
+        escuelas_df["total_estados"] = (
+            escuelas_df["ecografias_realizadas"]
+            + escuelas_df["ausentes"]
+            + escuelas_df["no_autorizados"]
+            + escuelas_df["no_quiso"]
         )
-        escuelas_df["ausentes"] = (
-            escuelas_df["id_relevamiento"]
-            .map(aus_map)
-            .fillna(escuelas_df["ausentes_query"])
-            .fillna(0)
-            .astype(int)
-        )
-        escuelas_df["no_autorizados"] = (
-            escuelas_df["id_relevamiento"]
-            .map(no_aut_map)
-            .fillna(0)
-            .astype(int)
-        )
-        escuelas_df["no_quiso"] = (
-            escuelas_df["id_relevamiento"]
-            .map(no_quiso_map)
-            .fillna(0)
-            .astype(int)
-        )
-        escuelas_df["positivos"] = escuelas_df["positivos"].fillna(0).astype(int)
-        escuelas_df["ecografias_realizadas"] = (
-            escuelas_df["ecografias_realizadas"].fillna(0).astype(int)
+        escuelas_df["diferencia_matricula"] = (
+            escuelas_df["matricula_total"] - escuelas_df["total_estados"]
         )
 
     return {
