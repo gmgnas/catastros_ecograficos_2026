@@ -1,0 +1,655 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Resumen Catastro Ecográfico 2026</title>
+  <link rel="stylesheet" href="{{ css_path }}" />
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <style>
+    :root {
+      --primary: #0f4c81;
+      --primary-soft: #eff6ff;
+      --indigo: #4338ca;
+      --indigo-soft: #eef2ff;
+      --teal: #0f766e;
+      --teal-soft: #f0fdfa;
+      --ok: #15803d;
+      --ok-soft: #f0fdf4;
+      --danger: #b91c1c;
+      --danger-soft: #fef2f2;
+      --warn: #b45309;
+      --warn-soft: #fffbeb;
+      --amber: #c2410c;
+      --amber-soft: #fff7ed;
+      --purple: #6d28d9;
+      --purple-soft: #f5f3ff;
+      --text: #0f172a;
+      --muted: #475569;
+      --border: #cbd5e1;
+      --bg: #f1f5f9;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 20px;
+      font-family: "Segoe UI", Roboto, Arial, sans-serif;
+      color: var(--text);
+      background: var(--bg);
+      line-height: 1.45;
+    }
+    .container {
+      max-width: 1180px;
+      margin: 0 auto;
+      background: #ffffff;
+      border-radius: 14px;
+      padding: 28px 32px;
+      box-shadow: 0 10px 30px rgba(15, 23, 42, 0.08);
+      border: 1px solid #e2e8f0;
+    }
+    header.report-header {
+      display: grid;
+      grid-template-columns: 240px 1fr 220px;
+      align-items: center;
+      gap: 16px;
+      border-bottom: 3px solid var(--primary);
+      padding-bottom: 14px;
+      margin-bottom: 22px;
+    }
+    .header-logo {
+      display: flex;
+      align-items: center;
+    }
+    .header-logo.left {
+      justify-content: flex-start;
+    }
+    .header-logo.right {
+      justify-content: flex-end;
+    }
+    .header-logo img {
+      max-height: 96px;
+      max-width: 100%;
+      height: auto;
+      object-fit: contain;
+      display: block;
+    }
+    .header-center {
+      text-align: center;
+    }
+    .header-center h1 {
+      margin: 0 0 4px 0;
+      font-size: 24px;
+      font-weight: 800;
+      color: var(--primary);
+      letter-spacing: -0.01em;
+    }
+    .subtitle {
+      margin: 0;
+      color: var(--muted);
+      font-size: 13px;
+    }
+    .meta-stamp {
+      font-size: 11.5px;
+      color: var(--muted);
+      margin-top: 6px;
+    }
+    h2.section-title {
+      clear: both;
+      font-size: 16px;
+      font-weight: 700;
+      color: var(--primary);
+      margin: 28px 0 14px 0;
+      padding-bottom: 6px;
+      border-bottom: 2px solid #e2e8f0;
+      break-after: avoid;
+      page-break-after: avoid;
+    }
+
+    /* Grilla simétrica 4x2 = 8 tarjetas */
+    .kpi-grid {
+      display: grid !important;
+      grid-template-columns: repeat(4, minmax(0, 1fr)) !important;
+      gap: 14px !important;
+      margin-bottom: 22px;
+      width: 100%;
+    }
+    @media (max-width: 980px) {
+      .kpi-grid {
+        grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
+      }
+    }
+    @media (max-width: 560px) {
+      .kpi-grid {
+        grid-template-columns: 1fr !important;
+      }
+    }
+    .kpi-card {
+      border: 1px solid var(--border);
+      border-top: 5px solid var(--primary);
+      border-radius: 10px;
+      padding: 16px 14px;
+      background: var(--primary-soft);
+      text-align: center !important;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      min-height: 112px;
+      transition: transform 0.15s ease, box-shadow 0.15s ease;
+    }
+    .kpi-card:hover {
+      transform: translateY(-2px);
+      box-shadow: 0 6px 16px rgba(15, 23, 42, 0.1);
+    }
+    .kpi-card.indigo { border-top-color: var(--indigo); background: var(--indigo-soft); }
+    .kpi-card.teal { border-top-color: var(--teal); background: var(--teal-soft); }
+    .kpi-card.ok { border-top-color: var(--ok); background: var(--ok-soft); }
+    .kpi-card.danger { border-top-color: var(--danger); background: var(--danger-soft); }
+    .kpi-card.warn { border-top-color: var(--warn); background: var(--warn-soft); }
+    .kpi-card.amber { border-top-color: var(--amber); background: var(--amber-soft); }
+    .kpi-card.purple { border-top-color: var(--purple); background: var(--purple-soft); }
+
+    .kpi-label {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+      color: var(--muted);
+      font-weight: 800;
+      margin-bottom: 6px;
+      text-align: center !important;
+      width: 100%;
+    }
+    .kpi-value {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--text);
+      line-height: 1.15;
+      text-align: center !important;
+      width: 100%;
+      font-variant-numeric: tabular-nums;
+    }
+    .kpi-card.ok .kpi-value { color: var(--ok); }
+    .kpi-card.danger .kpi-value { color: var(--danger); }
+    .kpi-card.warn .kpi-value { color: var(--warn); }
+    .kpi-card.amber .kpi-value { color: var(--amber); }
+    .kpi-card.purple .kpi-value { color: var(--purple); }
+    .kpi-card.indigo .kpi-value { color: var(--indigo); }
+    .kpi-card.teal .kpi-value { color: var(--teal); }
+
+    .kpi-sub {
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 6px;
+      text-align: center !important;
+      width: 100%;
+    }
+
+    /* Gráficos de Relevancia */
+    .charts-grid {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 20px;
+      margin-bottom: 24px;
+    }
+    @media (max-width: 900px) {
+      .charts-grid { grid-template-columns: 1fr; }
+    }
+    .chart-card {
+      position: relative;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px 16px 20px 16px;
+      background: #ffffff;
+      box-shadow: 0 3px 10px rgba(15, 23, 42, 0.04);
+      break-inside: avoid;
+      page-break-inside: avoid;
+      overflow: hidden;
+    }
+    .chart-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      color: var(--text);
+      text-align: center;
+      margin-bottom: 12px;
+    }
+    .chart-box {
+      position: relative;
+      height: 300px;
+      width: 100%;
+      break-inside: avoid;
+      page-break-inside: avoid;
+    }
+    .chart-box canvas {
+      display: block;
+      width: 100% !important;
+      height: 100% !important;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      margin-top: 8px;
+      font-size: 12px;
+    }
+    th, td {
+      border: 1px solid var(--border);
+      padding: 7px 9px;
+      text-align: left;
+      vertical-align: middle;
+    }
+    th {
+      background: #0f4c81;
+      color: #ffffff;
+      font-weight: 700;
+    }
+    td.num, th.num {
+      text-align: right;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+    }
+    tbody tr:nth-child(even) {
+      background: #f8fafc;
+    }
+    .empty-msg {
+      color: var(--muted);
+      font-style: italic;
+      padding: 8px 0;
+    }
+
+    @media print {
+      body { background: #ffffff; padding: 0; }
+      .container { border: none; box-shadow: none; padding: 6px; max-width: 100%; }
+      header.report-header {
+        grid-template-columns: 190px 1fr 175px !important;
+        gap: 12px;
+        padding-bottom: 10px;
+        margin-bottom: 14px;
+        break-inside: avoid;
+        page-break-inside: avoid;
+      }
+      .header-logo img {
+        max-height: 82px !important;
+        max-width: 185px !important;
+      }
+      .header-center h1 {
+        font-size: 18px !important;
+      }
+      .kpi-card:hover { transform: none; box-shadow: none; }
+      h2.section-title {
+        clear: both !important;
+        margin-top: 22px !important;
+        margin-bottom: 10px !important;
+        break-after: avoid !important;
+        page-break-after: avoid !important;
+      }
+      .charts-grid {
+        display: block !important;
+        margin-bottom: 16px !important;
+      }
+      .chart-card {
+        display: flow-root !important;
+        width: 100% !important;
+        margin-bottom: 24px !important;
+        padding: 12px 14px 20px 14px !important;
+        box-shadow: none !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+      .chart-box {
+        height: 260px !important;
+        width: 100% !important;
+        break-inside: avoid !important;
+        page-break-inside: avoid !important;
+      }
+      table { font-size: 10.5px; }
+      th, td { padding: 5px 6px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header class="report-header">
+      <div class="header-logo left">
+        {% if logo_izq_uri %}
+          <img src="{{ logo_izq_uri }}" alt="GMG Analitic" />
+        {% endif %}
+      </div>
+      <div class="header-center">
+        <h1>Resumen Catastro Ecográfico 2026</h1>
+        <p class="subtitle">
+          Alcance: {% if anio %}Año {{ anio }}{% else %}Histórico Multianual{% endif %} · Indicadores consolidados de población escolar
+        </p>
+        <div class="meta-stamp"><strong>Generado:</strong> {{ generado_en }}</div>
+      </div>
+      <div class="header-logo right">
+        {% if logo_der_uri %}
+          <img src="{{ logo_der_uri }}" alt="Zooantroponosis" />
+        {% endif %}
+      </div>
+    </header>
+
+    {% set k = kpis or {} %}
+    <h2 class="section-title">Indicadores Consolidados Escolares</h2>
+    <div class="kpi-grid">
+      <div class="kpi-card">
+        <div class="kpi-label">Escuelas con catastro</div>
+        <div class="kpi-value">{{ k.get('escuelas_participantes', 0) }}</div>
+        <div class="kpi-sub">Relevamientos: {{ k.get('relevamientos_realizados', 0) }}</div>
+      </div>
+      <div class="kpi-card indigo">
+        <div class="kpi-label">Relevados (Matrícula)</div>
+        <div class="kpi-value">{{ k.get('total_alumnos_relevados', 0) }}</div>
+        <div class="kpi-sub">Cobertura: {{ k.get('cobertura_pct', 0) }}%</div>
+      </div>
+      <div class="kpi-card teal">
+        <div class="kpi-label">Ecografías realizadas</div>
+        <div class="kpi-value">{{ k.get('total_ecografias_realizadas', 0) }}</div>
+        <div class="kpi-sub">Alumnos escolares</div>
+      </div>
+      <div class="kpi-card ok">
+        <div class="kpi-label">Negativos</div>
+        <div class="kpi-value">{{ k.get('negativos', 0) }}</div>
+        <div class="kpi-sub">Sin hallazgo</div>
+      </div>
+      <div class="kpi-card danger">
+        <div class="kpi-label">Positivos</div>
+        <div class="kpi-value">{{ k.get('positivos', 0) }}</div>
+        <div class="kpi-sub">Con hallazgo</div>
+      </div>
+      <div class="kpi-card warn">
+        <div class="kpi-label">Ausentes</div>
+        <div class="kpi-value">{{ k.get('ausentes', 0) }}</div>
+        <div class="kpi-sub">No asistieron</div>
+      </div>
+      <div class="kpi-card amber">
+        <div class="kpi-label">No autorizados</div>
+        <div class="kpi-value">{{ k.get('no_autorizados', 0) }}</div>
+        <div class="kpi-sub">Sin autorización</div>
+      </div>
+      <div class="kpi-card purple">
+        <div class="kpi-label">No quiso</div>
+        <div class="kpi-value">{{ k.get('no_quiso', 0) }}</div>
+        <div class="kpi-sub">Rechazo / no desea</div>
+      </div>
+    </div>
+
+    <h2 class="section-title">Gráficos de Relevancia</h2>
+    <div class="charts-grid">
+      <div class="chart-card">
+        <div class="chart-title">Distribución de Resultados y Estados Escolares</div>
+        <div class="chart-box">
+          <canvas id="chartResultados"></canvas>
+        </div>
+      </div>
+      <div class="chart-card">
+        <div class="chart-title">Ecografías Realizadas vs. Matrícula por Escuela</div>
+        <div class="chart-box">
+          <canvas id="chartEscuelas"></canvas>
+        </div>
+      </div>
+    </div>
+
+    <h2 class="section-title">Detalle por Escuela</h2>
+    {% if escuelas %}
+    <table>
+      <thead>
+        <tr>
+          <th>Localidad</th>
+          <th>Escuela</th>
+          <th class="num">Matrícula</th>
+          <th class="num">Ecografías</th>
+          <th class="num">Negativos</th>
+          <th class="num">Positivos</th>
+          <th class="num">Ausentes</th>
+          <th class="num">No autorizado</th>
+          <th class="num">No quiso</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for e in escuelas %}
+        <tr>
+          <td>{{ e.nombre_localidad }}</td>
+          <td>
+            {% if e.escuela_display %}
+              {{ e.escuela_display }}
+            {% elif e.numero_escuela %}
+              ESCUELA N° {{ e.numero_escuela }} - {{ e.nombre_escuela }}
+            {% else %}
+              {{ e.nombre_escuela }}
+            {% endif %}
+          </td>
+          <td class="num">{{ e.get('matricula_total', 0) }}</td>
+          <td class="num">{{ e.get('ecografias_realizadas', 0) }}</td>
+          <td class="num">{{ e.get('negativos', 0) }}</td>
+          <td class="num">{{ e.get('positivos', 0) }}</td>
+          <td class="num">{{ e.get('ausentes', 0) }}</td>
+          <td class="num">{{ e.get('no_autorizados', 0) }}</td>
+          <td class="num">{{ e.get('no_quiso', 0) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty-msg">No hay registros de escuelas para el alcance seleccionado.</p>
+    {% endif %}
+
+    <h2 class="section-title">Patologías Detectadas (Población Escolar)</h2>
+    {% if patologias %}
+    <table>
+      <thead>
+        <tr>
+          <th>Patología</th>
+          <th class="num">Cantidad</th>
+          <th class="num">Alumnos</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in patologias %}
+        <tr>
+          <td>{{ p.get('denominacion_original') or p.get('patologia', 'Sin especificar') }}</td>
+          <td class="num">{{ p.get('cantidad_patologias', p.get('cantidad', 0)) }}</td>
+          <td class="num">{{ p.get('alumnos_con_patologia', 0) }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty-msg">Sin patologías registradas en este período.</p>
+    {% endif %}
+
+    <h2 class="section-title">Comparativa Anual</h2>
+    {% if comparativa_anual %}
+    <table>
+      <thead>
+        <tr>
+          <th>Año</th>
+          <th class="num">Escuelas</th>
+          <th class="num">Matrícula</th>
+          <th class="num">Ecografías</th>
+          <th class="num">Negativos</th>
+          <th class="num">Positivos</th>
+          <th class="num">Ausentes</th>
+          <th class="num">No autorizado</th>
+          <th class="num">No quiso</th>
+          <th class="num">Cobertura %</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for a in comparativa_anual %}
+        <tr>
+          <td>{{ a.get('anio_relevamiento', '') }}</td>
+          <td class="num">{{ a.get('escuelas_participantes', 0) }}</td>
+          <td class="num">{{ a.get('total_alumnos_relevados', 0) }}</td>
+          <td class="num">{{ a.get('total_ecografias_realizadas', 0) }}</td>
+          <td class="num">{{ a.get('negativos', 0) }}</td>
+          <td class="num">{{ a.get('positivos', 0) }}</td>
+          <td class="num">{{ a.get('ausentes', 0) }}</td>
+          <td class="num">{{ a.get('no_autorizados', 0) }}</td>
+          <td class="num">{{ a.get('no_quiso', 0) }}</td>
+          <td class="num">{{ a.get('cobertura_pct', 0) }}%</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+    {% else %}
+    <p class="empty-msg">Sin datos de comparativa anual disponibles.</p>
+    {% endif %}
+  </div>
+
+  <script>
+    (function () {
+      if (typeof Chart === "undefined") return;
+
+      const dataLabelsPlugin = {
+        id: "dataLabelsPlugin",
+        afterDatasetsDraw(chart) {
+          const { ctx } = chart;
+          ctx.save();
+          ctx.font = "bold 11px 'Segoe UI', Roboto, Arial, sans-serif";
+          ctx.fillStyle = "#0f172a";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "bottom";
+
+          chart.data.datasets.forEach((dataset, datasetIndex) => {
+            const meta = chart.getDatasetMeta(datasetIndex);
+            if (meta.hidden) return;
+            meta.data.forEach((bar, index) => {
+              const val = dataset.data[index];
+              if (val === null || val === undefined) return;
+              ctx.fillText(String(val), bar.x, bar.y - 4);
+            });
+          });
+          ctx.restore();
+        }
+      };
+
+      const resultadosLabels = ["Negativos", "Positivos", "Ausentes", "No autorizados", "No quiso"];
+      const resultadosValores = [
+        {{ k.get('negativos', 0) | int }},
+        {{ k.get('positivos', 0) | int }},
+        {{ k.get('ausentes', 0) | int }},
+        {{ k.get('no_autorizados', 0) | int }},
+        {{ k.get('no_quiso', 0) | int }}
+      ];
+      const resultadosColores = ["#16a34a", "#dc2626", "#d97706", "#ea580c", "#7c3aed"];
+
+      const ctxRes = document.getElementById("chartResultados");
+      if (ctxRes) {
+        new Chart(ctxRes, {
+          type: "bar",
+          data: {
+            labels: resultadosLabels,
+            datasets: [{
+              label: "Cantidad de alumnos",
+              data: resultadosValores,
+              backgroundColor: resultadosColores,
+              borderRadius: 6
+            }]
+          },
+          plugins: [dataLabelsPlugin],
+          options: {
+            animation: false,
+            responsive: true,
+            maintainAspectRatio: false,
+            layout: {
+              padding: { top: 22, bottom: 8 }
+            },
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                enabled: true,
+                callbacks: {
+                  label: function (ctx) {
+                    const v = ctx.parsed.y ?? 0;
+                    return `${ctx.label}: ${v} ${v === 1 ? "caso" : "casos"}`;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                ticks: {
+                  autoSkip: false,
+                  maxRotation: 0,
+                  minRotation: 0
+                }
+              },
+              y: {
+                beginAtZero: true,
+                ticks: { precision: 0 }
+              }
+            }
+          }
+        });
+      }
+
+      const escuelasData = [
+        {% for e in escuelas or [] %}
+        {
+          label: {% if e.numero_escuela %}"Esc. {{ e.numero_escuela }}"{% else %}"{{ e.nombre_escuela | e }}"{% endif %},
+          fullName: "{{ (e.escuela_display or e.nombre_escuela) | e }}",
+          ecografias: {{ e.get('ecografias_realizadas', 0) | int }},
+          matricula: {{ e.get('matricula_total', 0) | int }}
+        }{% if not loop.last %},{% endif %}
+        {% endfor %}
+      ];
+
+      const ctxEsc = document.getElementById("chartEscuelas");
+      if (ctxEsc && escuelasData.length > 0) {
+        new Chart(ctxEsc, {
+          type: "bar",
+          data: {
+            labels: escuelasData.map(d => d.label),
+            datasets: [
+              {
+                label: "Ecografías realizadas",
+                data: escuelasData.map(d => d.ecografias),
+                backgroundColor: "#0f4c81",
+                borderRadius: 5
+              },
+              {
+                label: "Matrícula",
+                data: escuelasData.map(d => d.matricula),
+                backgroundColor: "#93c5fd",
+                borderRadius: 5
+              }
+            ]
+          },
+          plugins: [dataLabelsPlugin],
+          options: {
+            animation: false,
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: { mode: "index", intersect: false },
+            layout: {
+              padding: { top: 22, bottom: 8 }
+            },
+            plugins: {
+              tooltip: {
+                callbacks: {
+                  title: function (items) {
+                    if (!items.length) return "";
+                    const idx = items[0].dataIndex;
+                    return escuelasData[idx]?.fullName || items[0].label;
+                  }
+                }
+              }
+            },
+            scales: {
+              x: {
+                ticks: {
+                  autoSkip: false
+                }
+              },
+              y: {
+                beginAtZero: true,
+                ticks: { precision: 0 }
+              }
+            }
+          }
+        });
+      }
+    })();
+  </script>
+</body>
+</html>

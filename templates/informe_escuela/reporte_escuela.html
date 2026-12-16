@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>
+    Informe Catastro Ecográfico Escolar -
+    {% if metadata and metadata.nombre_escuela %}{{ metadata.nombre_escuela }}{% else %}Escuela{% endif %}
+  </title>
+  <link rel="stylesheet" href="{{ css_path }}" />
+  <style>
+    .toolbar-print {
+      display: flex;
+      justify-content: flex-end;
+      margin-bottom: 10px;
+    }
+    .btn-print {
+      padding: 7px 14px;
+      border: 1px solid #0f4c81;
+      background: #0f4c81;
+      color: #ffffff;
+      border-radius: 6px;
+      cursor: pointer;
+      font-size: 11.5px;
+      font-weight: 700;
+    }
+    @media screen and (max-width: 640px) {
+      .toolbar-print {
+        justify-content: stretch;
+      }
+      .btn-print {
+        width: 100%;
+        padding: 10px;
+        font-size: 13px;
+      }
+    }
+  </style>
+</head>
+<body>
+  {% set m = metadata or {} %}
+  {% set k = kpis or {} %}
+
+  <div class="no-print toolbar-print">
+    <button type="button" class="btn-print" onclick="window.print()">
+      Imprimir / Guardar PDF
+    </button>
+  </div>
+
+  <header class="header">
+    <div class="header-logo left">
+      {% if logo_izq_uri %}
+        <img src="{{ logo_izq_uri }}" alt="GMG Analitic" />
+      {% endif %}
+    </div>
+    <div class="header-center">
+      <h1>Informe Catastro Ecográfico Escolar</h1>
+      <div>
+        <strong>
+          {% if m.get('numero_escuela') %}ESCUELA N° {{ m.get('numero_escuela') }} - {% endif %}{{ m.get('nombre_escuela', 'Sin denominación') }}
+        </strong>
+      </div>
+      <div style="color: #475569; font-size: 11px; margin-top: 2px;">
+        Localidad: {{ m.get('localidad') or m.get('nombre_localidad') or 'No especificada' }}
+        {% if m.get('anio_relevamiento') %} · Año {{ m.get('anio_relevamiento') }}{% endif %}
+      </div>
+    </div>
+    <div class="header-logo right">
+      {% if logo_der_uri %}
+        <img src="{{ logo_der_uri }}" alt="Zooantroponosis" />
+      {% endif %}
+    </div>
+  </header>
+
+  <div class="meta-grid">
+    <div class="meta-item">
+      <div class="kpi-label">ID Relevamiento</div>
+      <div><strong>{{ m.get('id_relevamiento', '-') }}</strong></div>
+    </div>
+    <div class="meta-item">
+      <div class="kpi-label">Fecha Relevamiento</div>
+      <div><strong>{{ m.get('fecha_relevamiento') or m.get('fecha') or '-' }}</strong></div>
+    </div>
+    <div class="meta-item">
+      <div class="kpi-label">Turno / Nivel</div>
+      <div><strong>{{ m.get('turno') or m.get('nivel') or 'No especificado' }}</strong></div>
+    </div>
+    <div class="meta-item">
+      <div class="kpi-label">Profesional / Equipo</div>
+      <div><strong>{{ m.get('profesional') or m.get('equipo') or 'No especificado' }}</strong></div>
+    </div>
+  </div>
+
+  <h2>Indicadores del Relevamiento Escolar</h2>
+  <div class="kpi-grid">
+    <div class="kpi-card">
+      <div class="kpi-label">Relevados (Matrícula)</div>
+      <div class="kpi-value">{{ k.get('relevados_matricula', k.get('matricula_total', 0)) }}</div>
+      <div class="kpi-sub">Población escolar</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Ecografías realizadas</div>
+      <div class="kpi-value">{{ k.get('ecografias_realizadas', 0) }}</div>
+      <div class="kpi-sub">
+        {% if k.get('cobertura_pct') is not none %}Cobertura: {{ k.get('cobertura_pct') }}%{% else %}Estudios efectuados{% endif %}
+      </div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Negativos</div>
+      <div class="kpi-value" style="color: #15803d;">{{ k.get('negativos', 0) }}</div>
+      <div class="kpi-sub">Sin hallazgo</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Positivos</div>
+      <div class="kpi-value" style="color: #b91c1c;">{{ k.get('positivos', 0) }}</div>
+      <div class="kpi-sub">Con hallazgo</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Sospechosos</div>
+      <div class="kpi-value" style="color: #b45309;">{{ k.get('sospechosos', 0) }}</div>
+      <div class="kpi-sub">En seguimiento</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">Ausentes</div>
+      <div class="kpi-value">{{ k.get('ausentes', 0) }}</div>
+      <div class="kpi-sub">No asistieron</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">No autorizados</div>
+      <div class="kpi-value">{{ k.get('no_autorizados', 0) }}</div>
+      <div class="kpi-sub">Sin autorización</div>
+    </div>
+    <div class="kpi-card">
+      <div class="kpi-label">No quiso</div>
+      <div class="kpi-value">{{ k.get('no_quiso', 0) }}</div>
+      <div class="kpi-sub">Rechazo / no desea</div>
+    </div>
+  </div>
+
+  <h2>Patologías Detectadas</h2>
+  {% if patologias %}
+  <div class="table-responsive">
+    <table>
+      <thead>
+        <tr>
+          <th>Patología</th>
+          <th class="num">Cantidad</th>
+          <th class="num">Alumnos</th>
+          <th>Observaciones</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for p in patologias %}
+        <tr>
+          <td>{{ p.get('denominacion_original') or p.get('patologia') or p.get('nombre_patologia') or 'Sin especificar' }}</td>
+          <td class="num">{{ p.get('cantidad_patologias', p.get('cantidad', 0)) }}</td>
+          <td class="num">{{ p.get('alumnos_con_patologia', p.get('alumnos', 0)) }}</td>
+          <td>{{ p.get('observaciones') or p.get('detalle') or '-' }}</td>
+        </tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% else %}
+  <p style="color: #64748b; font-style: italic;">No se registraron patologías en este relevamiento.</p>
+  {% endif %}
+
+  {% if observaciones_separadas %}
+  <div class="separate-box">
+    <h2>Observaciones y Registros Apartados</h2>
+    {% if observaciones_separadas is string %}
+      <p style="margin: 0;">{{ observaciones_separadas }}</p>
+    {% elif observaciones_separadas is mapping %}
+      <ul style="margin: 4px 0 0 18px; padding: 0;">
+        {% for clave, valor in observaciones_separadas.items() %}
+          <li><strong>{{ clave }}:</strong> {{ valor }}</li>
+        {% endfor %}
+      </ul>
+    {% else %}
+      <ul style="margin: 4px 0 0 18px; padding: 0;">
+        {% for item in observaciones_separadas %}
+          {% if item is mapping %}
+            <li>{{ item.get('detalle') or item.get('observacion') or item.get('texto') or item }}</li>
+          {% else %}
+            <li>{{ item }}</li>
+          {% endif %}
+        {% endfor %}
+      </ul>
+    {% endif %}
+  </div>
+  {% elif m.get('observaciones') %}
+  <div class="separate-box">
+    <h2>Observaciones del Relevamiento</h2>
+    <p style="margin: 0;">{{ m.get('observaciones') }}</p>
+  </div>
+  {% endif %}
+
+  <div class="disclaimer">
+    <strong>Nota de uso:</strong> Documento generado a partir de los registros consolidados del catastro ecográfico escolar. Los datos deben interpretarse en el marco de la vigilancia epidemiológica y seguimiento clínico correspondiente.
+  </div>
+</body>
+</html>

@@ -1,0 +1,130 @@
+-- ==========================================================
+-- 1. MATRÍCULA / RELEVADOS Y ECOGRAFÍAS REALIZADAS
+-- ==========================================================
+
+Matricula Total =
+SUM(Relevamientos[matricula_total])
+
+-- Relevados = matrícula total de las escuelas (suma de alumnos de cada escuela)
+Alumnos Relevados =
+[Matricula Total]
+
+Escuelas con Catastro =
+CALCULATE(
+    DISTINCTCOUNT(Relevamientos[id_escuela]),
+    [Total Ecografias Realizadas] > 0
+)
+
+Localidades Alcanzadas =
+CALCULATE(
+    DISTINCTCOUNT(Localidades[id_localidad]),
+    [Total Ecografias Realizadas] > 0
+)
+
+-- ==========================================================
+-- 2. RESULTADOS POR CATEGORÍA (ALUMNOS ESCOLARES, SIN DUPLICADOS)
+-- ==========================================================
+
+Total Negativos =
+CALCULATE(
+    COUNT(Registros_Catastro[id_registro]),
+    Registros_Catastro[es_duplicado] = 0,
+    Registros_Catastro[es_alumno_escolar] = 1,
+    Resultados[codigo_resultado] = "NEGATIVO"
+)
+
+Total Positivos =
+CALCULATE(
+    COUNT(Registros_Catastro[id_registro]),
+    Registros_Catastro[es_duplicado] = 0,
+    Registros_Catastro[es_alumno_escolar] = 1,
+    Resultados[codigo_resultado] = "POSITIVO"
+)
+
+Total Sospechosos =
+CALCULATE(
+    COUNT(Registros_Catastro[id_registro]),
+    Registros_Catastro[es_duplicado] = 0,
+    Registros_Catastro[es_alumno_escolar] = 1,
+    Resultados[codigo_resultado] = "SOSPECHOSO"
+)
+
+Total Ausentes =
+CALCULATE(
+    COUNT(Registros_Catastro[id_registro]),
+    Registros_Catastro[es_duplicado] = 0,
+    Registros_Catastro[es_alumno_escolar] = 1,
+    Resultados[codigo_resultado] = "AUSENTE"
+)
+
+Total No Autorizados =
+CALCULATE(
+    COUNT(Registros_Catastro[id_registro]),
+    Registros_Catastro[es_duplicado] = 0,
+    Registros_Catastro[es_alumno_escolar] = 1,
+    Resultados[codigo_resultado] = "NO AUTORIZADO"
+)
+
+Total No Quiso =
+CALCULATE(
+    COUNT(Registros_Catastro[id_registro]),
+    Registros_Catastro[es_duplicado] = 0,
+    Registros_Catastro[es_alumno_escolar] = 1,
+    Resultados[codigo_resultado] = "NO QUISO"
+)
+
+Total Ecografias Realizadas =
+[Total Negativos] + [Total Positivos] + [Total Sospechosos]
+
+Total Resultados Validos =
+[Total Ecografias Realizadas]
+
+-- ==========================================================
+-- 3. PORCENTAJES SOBRE ECOGRAFÍAS REALIZADAS
+-- ==========================================================
+
+Pct Negativos sobre Ecografias =
+DIVIDE([Total Negativos], [Total Ecografias Realizadas], 0)
+
+Pct Positivos sobre Ecografias =
+DIVIDE([Total Positivos], [Total Ecografias Realizadas], 0)
+
+Pct Sospechosos sobre Ecografias =
+DIVIDE([Total Sospechosos], [Total Ecografias Realizadas], 0)
+
+-- ==========================================================
+-- 4. PORCENTAJES SOBRE MATRÍCULA / RELEVADOS
+-- ==========================================================
+
+Pct Ausentismo sobre Relevados =
+DIVIDE([Total Ausentes], [Alumnos Relevados], 0)
+
+Pct No Autorizados sobre Relevados =
+DIVIDE([Total No Autorizados], [Alumnos Relevados], 0)
+
+Pct No Quiso sobre Relevados =
+DIVIDE([Total No Quiso], [Alumnos Relevados], 0)
+
+Pct Participacion Ecografias sobre Relevados =
+DIVIDE([Total Ecografias Realizadas], [Alumnos Relevados], 0)
+
+-- ==========================================================
+-- 5. PATOLOGÍAS (DIFERENCIANDO EVENTOS VS. ALUMNOS)
+-- ==========================================================
+
+Total Patologias Registradas =
+COUNT(Registro_Patologias[id_registro_patologia])
+
+Alumnos con Patologia =
+CALCULATE(
+    DISTINCTCOUNT(Registros_Catastro[id_alumno]),
+    Registros_Catastro[es_alumno_escolar] = 1,
+    NOT ISBLANK(Registro_Patologias[id_registro_patologia])
+)
+
+Pct Patologia sobre Total Patologias =
+DIVIDE(
+    [Total Patologias Registradas],
+    CALCULATE([Total Patologias Registradas], ALL(Patologias)),
+    0
+)
