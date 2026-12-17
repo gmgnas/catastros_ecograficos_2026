@@ -13,16 +13,10 @@ from jinja2 import Environment, FileSystemLoader
 from src.database.init_db import get_project_root
 from src.reporting.report_data import get_general_report_payload, get_school_report_payload
 
+# WeasyPrint desactivado: en Windows falla por librerías externas (GTK/Pango/Cairo).
+# El script usa navegador headless (Edge/Chrome) o fpdf2 como fallback para PDF.
 WEASYPRINT_AVAILABLE = False
 _weasyprint = None
-
-try:
-    import weasyprint as _wp  # type: ignore
-
-    _weasyprint = _wp
-    WEASYPRINT_AVAILABLE = True
-except Exception:
-    WEASYPRINT_AVAILABLE = False
 
 try:
     from fpdf import FPDF  # type: ignore
@@ -202,7 +196,8 @@ def generate_all_reports(db_path: Path | None = None, anio: int | None = 2026) -
     html_gen_dir = root / "reports" / "html" / "general"
     pdf_esc_dir = root / "reports" / "pdf" / "escuelas"
     pdf_gen_dir = root / "reports" / "pdf" / "general"
-    for d in (html_esc_dir, html_gen_dir, pdf_esc_dir, pdf_gen_dir):
+    docs_dir = root / "docs"
+    for d in (html_esc_dir, html_gen_dir, pdf_esc_dir, pdf_gen_dir, docs_dir):
         d.mkdir(parents=True, exist_ok=True)
 
     assets_dir = templates_dir / "assets"
@@ -236,6 +231,11 @@ def generate_all_reports(db_path: Path | None = None, anio: int | None = 2026) -
     gen_html_path = html_gen_dir / f"informe_general_{scope_tag}_{stamp}.html"
     gen_html_path.write_text(gen_html, encoding="utf-8")
     _log_report(log_file, f"Generado HTML general: {gen_html_path.name}")
+
+    # Copiar el informe general a docs/index.html para GitHub Pages
+    docs_index_path = docs_dir / "index.html"
+    shutil.copyfile(gen_html_path, docs_index_path)
+    _log_report(log_file, f"Copiado informe general a {docs_index_path.relative_to(root)}")
 
     gen_pdf_target = pdf_gen_dir / f"informe_general_{scope_tag}_{stamp}.pdf"
     gen_pdf_path = _export_pdf_from_html(
@@ -306,6 +306,7 @@ def generate_all_reports(db_path: Path | None = None, anio: int | None = 2026) -
         "fpdf2_disponible": FPDF_AVAILABLE,
         "general_html": str(gen_html_path),
         "general_pdf": str(gen_pdf_path) if gen_pdf_path else None,
+        "docs_index_html": str(docs_index_path),
         "informes_escuela_html": school_html_count,
         "informes_escuela_pdf": school_pdf_count,
         "log_path": str(log_file),
